@@ -13,11 +13,11 @@ use Symfony\Component\HttpFoundation\Response;
 class NoteController extends Controller
 {
     /**
-     * Display a listing of the resource.
+     * Display a listing of the authenticated user's notes.
      */
-    public function index(): AnonymousResourceCollection
+    public function index(Request $request): AnonymousResourceCollection
     {
-        $notes = Note::query()
+        $notes = $request->user()->notes()
             ->orderBy('is_pinned', 'desc')
             ->orderBy('created_at', 'desc')
             ->get();
@@ -26,7 +26,7 @@ class NoteController extends Controller
     }
 
     /**
-     * Store a newly created resource in storage.
+     * Store a newly created note for the authenticated user.
      */
     public function store(Request $request): JsonResponse
     {
@@ -36,7 +36,7 @@ class NoteController extends Controller
             'is_pinned' => ['boolean'],
         ]);
 
-        $note = Note::create($validated);
+        $note = $request->user()->notes()->create($validated);
 
         return (new NoteResource($note))
             ->response()
@@ -44,18 +44,22 @@ class NoteController extends Controller
     }
 
     /**
-     * Display the specified resource.
+     * Display the specified note.
      */
-    public function show(Note $note): NoteResource
+    public function show(Request $request, Note $note): NoteResource
     {
+        $this->authorizeNoteAccess($request, $note);
+
         return new NoteResource($note);
     }
 
     /**
-     * Update the specified resource in storage.
+     * Update the specified note.
      */
     public function update(Request $request, Note $note): NoteResource
     {
+        $this->authorizeNoteAccess($request, $note);
+
         $validated = $request->validate([
             'title' => ['sometimes', 'required', 'string', 'max:255'],
             'content' => ['nullable', 'string'],
@@ -68,12 +72,24 @@ class NoteController extends Controller
     }
 
     /**
-     * Remove the specified resource from storage.
+     * Remove the specified note.
      */
-    public function destroy(Note $note): JsonResponse
+    public function destroy(Request $request, Note $note): JsonResponse
     {
+        $this->authorizeNoteAccess($request, $note);
+
         $note->delete();
 
         return response()->json(null, Response::HTTP_NO_CONTENT);
+    }
+
+    /**
+     * Ensure the note belongs to the authenticated user.
+     */
+    private function authorizeNoteAccess(Request $request, Note $note): void
+    {
+        if ($note->user_id !== $request->user()->id) {
+            abort(Response::HTTP_FORBIDDEN, 'You do not have access to this note.');
+        }
     }
 }
